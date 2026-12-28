@@ -1,0 +1,6 @@
+country_code,country_name,indicator_code,indicator_name,year,value
+pak,Pakistan,DEMO.CSV,Demo indicator (sample data),2021,10
+PAK,Pakistan,DEMO.CSV,Demo indicator (sample data),2022,12
+PAK,Pakistan,DEMO.CSV,Demo indicator (sample data),2023,15
+PAK,Pakistan,DEMO.CSV,Demo indicator (sample data),2023,15
+PAK,Pakistan,DEMO.CSV,Demo indicator (sample data),2024,not_a_number

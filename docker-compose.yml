@@ -1,0 +1,141 @@
+name: city-pulse
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-city_pulse}
+      POSTGRES_USER: ${POSTGRES_USER:-city_pulse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-city_pulse} -d ${POSTGRES_DB:-city_pulse}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-citypulse}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-citypulse123}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - test -f /var/lib/rabbitmq/.erlang.cookie && rabbitmq-diagnostics -q ping
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+
+  ingestor:
+    build: ./ingestor
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://city_pulse:change_me@postgres:5432/city_pulse}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://citypulse:citypulse123@rabbitmq:5672/}
+      STAGING_DIR: /app/staging
+    volumes:
+      - ./staging:/app/staging
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+    restart: unless-stopped
+
+
+  worker:
+    build: ./worker
+    deploy:
+      replicas: 4
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://city_pulse:change_me@postgres:5432/city_pulse}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://citypulse:citypulse123@rabbitmq:5672/}
+      STAGING_DIR: /app/staging
+    volumes:
+      - ./staging:/app/staging
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+    restart: unless-stopped
+
+
+  # Resends batches that got stuck.
+  reconciler:
+    build: ./worker
+    command: ["python", "replay.py"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://city_pulse:change_me@postgres:5432/city_pulse}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://citypulse:citypulse123@rabbitmq:5672/}
+      STAGING_DIR: /app/staging
+    volumes:
+      - ./staging:/app/staging
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+    restart: unless-stopped
+
+
+  api:
+    build: ./api
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://city_pulse:change_me@postgres:5432/city_pulse}
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]
+    depends_on: [api]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    ports: ["3000:3000"]
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+  adminer:
+    image: adminer:latest
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  grafana_data:
+  rabbitmq_data:

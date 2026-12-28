@@ -1,0 +1,21 @@
+groups:
+  - name: city-pulse
+    rules:
+      # Fires when fewer than 4 workers are answering Prometheus.
+      - alert: WorkerDown
+        expr: (count(up{job="worker"} == 1) or vector(0)) < 4
+        for: 15s
+        annotations:
+          summary: "Only {{ $value }} of 4 workers are up"
+
+      - alert: QueueBacklog
+        expr: rabbitmq_queue_messages_ready{queue="pipeline"} > 20
+        for: 2m
+        annotations:
+          summary: "{{ $value }} batches are waiting in the queue"
+
+      # Clears about 5 minutes after the last dead letter.
+      - alert: DeadLetterGrowing
+        expr: delta(rabbitmq_queue_messages_ready{queue="dead-letter-queue"}[5m]) > 0
+        annotations:
+          summary: "New messages arrived in the dead-letter queue"

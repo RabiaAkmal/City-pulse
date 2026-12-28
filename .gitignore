@@ -1,0 +1,7 @@
+.env
+staging/
+__pycache__/
+*.pyc
+*.zip
+.vscode/
+*.bak
